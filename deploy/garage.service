@@ -1,0 +1,14 @@
+[Unit]
+Description=Garage S3 (DS214, build glibc armadaxp)
+After=network-online.target
+RequiresMountsFor=/volume1/garage
+
+[Service]
+Environment=GARAGE_CONFIG_FILE=/volume1/garage/garage.toml
+ExecStart=/volume1/garage/bin/garage server
+Restart=on-failure
+RestartSec=5
+User=root
+
+[Install]
+WantedBy=multi-user.target

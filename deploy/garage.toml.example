@@ -1,0 +1,37 @@
+# Configuration Garage pour DS214 — copier en /volume1/garage/garage.toml et chmod 600.
+# Remplacer les <PLACEHOLDERS>. Ne jamais versionner les secrets réels.
+
+metadata_dir = "/volume1/garage/meta"
+data_dir     = "/volume1/garage-buckets"
+
+# sqlite exige le build patché de parking_lot_core (cf. BUILD.md §3).
+# Sans le patch, utiliser db_engine = "lmdb" (avertissement 32 bits, taille de base limitée).
+db_engine = "sqlite"
+
+# Propriété de grappe : ne pilote que les buckets créés ensuite. Le placement réel
+# vient du layout (zones + capacité). Sur un nœud unique, laisser 1.
+replication_factor = 2   # propriété de grappe, identique sur tous les nœuds (cf. deploy/README.md §5)
+
+# 0.0.0.0 est nécessaire : le nœud doit être joignable par le LAN et par le tailnet.
+rpc_bind_addr = "0.0.0.0:3901"
+
+# Adresse ANNONCÉE AUX PAIRS, pas l'adresse d'écoute.
+# ⚠ Si c'est une IP tailnet non routable depuis le NAS lui-même, la CLI (garage status,
+#   layout assign) échouera en "connect to …:3901 timed out" : utiliser alors une copie
+#   locale de ce fichier avec 127.0.0.1 (cf. deploy/README.md §4).
+rpc_public_addr = "<IP_TAILNET>:3901"
+
+# 32 octets hexadécimaux, IDENTIQUE sur tous les nœuds de la grappe.
+# openssl rand -hex 32
+rpc_secret = "<RPC_SECRET>"
+
+[s3_api]
+s3_region     = "garage"
+api_bind_addr = "0.0.0.0:3900"
+root_domain   = ".s3.garage.local"
+
+[admin]
+# Admin et métriques jamais exposés hors du NAS.
+api_bind_addr = "127.0.0.1:3903"
+admin_token   = "<ADMIN_TOKEN>"      # openssl rand -base64 32
+metrics_token = "<METRICS_TOKEN>"    # openssl rand -base64 32
