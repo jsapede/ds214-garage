@@ -12,6 +12,10 @@ Le dépôt consigne trois choses :
 
 Tout ce qui suit a été exécuté sur le matériel, pas déduit. Les chiffres sont des mesures.
 
+La méthode a été développée **pour ce modèle précis**, sous DSM 7. Elle n'a pas été testée sur d'autres
+NAS : la section [§6](#6-portée-au-delà-du-ds214--ce-qui-se-transpose) détaille ce qui se transpose tel
+quel, ce qu'il faut recalculer, et ce qui reste propre à cette machine.
+
 ---
 
 ## 1. Le verdict : musl casse, glibc passe
@@ -118,6 +122,47 @@ Détail et sorties réelles : `deploy/README.md` et les commentaires dans les fi
   rien et fait échouer les écritures.
 - **Le noyau 3.2 restera un plafond.** Chaque nouvelle dépendance Rust qui utilise `futex_time64` ou
   `clock_gettime64` devra être patchée de la même façon (voir `BUILD.md` §3 pour la méthode générique).
+
+---
+
+## 6. Portée au-delà du DS214 : ce qui se transpose
+
+La méthode porte sur deux briques liées, sur un SoC précis : **Garage** (binaire S3 compilé pour la
+machine) et le **tailnet** (le nœud doit joindre et être joint par ses pairs). L'ancrage matériel est un
+**Marvell Armada XP** — `armv7l`, FPU matérielle, noyau `3.2.101`, glibc `2.26`, DSM 7.1.1.
+
+Ce qui se transpose presque tel quel, sur un appareil de la même famille (autre Armada XP sous DSM 7,
+même noyau 3.x et même glibc) :
+
+- la **recette de build** et le suffixe `armv7-unknown-linux-gnueabihf.2.26` ;
+- le **patch `parking_lot_core`** (repli `ENOSYS` élargi à `EINVAL`) : il vise le noyau, pas le modèle ;
+- les **pièges DSM**, qui sont ceux de l'OS et non du matériel : SFTP coupé, `systemctl enable --now`
+  absent, `/usr/local/etc` qui survit aux mises à jour alors que la partition système ne survit pas,
+  `tailscaled` lancé sans `CAP_NET_ADMIN` faute de `/dev/net/tun` (donc tailnet en userspace, entrant OK,
+  sortant KO — fatal pour le RPC Garage).
+
+Ce qu'il faut **recalculer** avant de réutiliser la recette, en trois commandes sur la cible :
+
+```sh
+uname -m                                  # armv7l / aarch64 / x86_64 → choisit le triple
+getconf GNU_LIBC_VERSION                  # → fixe le suffixe .2.xx de cargo-zigbuild
+grep -c '_time64' /proc/kallsyms          # 0 = noyau ancien, la cause racine est présente
+```
+
+- **Autre architecture** : `aarch64` (ARMv8) n'a pas ce problème de `time64` sur un noyau ≥ 4.x, et les
+  binaires officiels y fonctionnent souvent sans compilation ; `x86_64` DSM n'a pas besoin de build
+  croisé du tout. Dans ces cas seul le volet **tailnet** reste utile.
+- **Autre version de glibc** : le suffixe change (`.2.28`, `.2.31`…). Un suffixe trop bas ne casse rien,
+  un suffixe trop haut produit un binaire qui meurt au chargement — rester **≤** la glibc de la cible.
+- **Chemins et modules** : `metadata_dir`/`data_dir` suivent les volumes du modèle (`/volume1`,
+  `/volume2`…), et le module tun n'a pas forcément le même nom ni le même emplacement.
+
+Ce qui **ne se transpose pas** : les chiffres de ce dépôt (512 Mo de RAM, 37 Mo de binaire, capacités du
+`/volume1`) et le rôle recommandé du nœud — un votant de quorum, pas un nœud de stockage principal.
+
+**Limite assumée** : rien de tout cela n'a été mesuré sur un autre modèle que le DS214. La recette est
+écrite pour être rejouée et vérifiée étape par étape (`garage --version` avant tout déploiement), pas
+pour être supposée acquise ailleurs.
 
 ---
 
