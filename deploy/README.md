@@ -21,7 +21,7 @@ chmod 700 /volume1/garage /volume1/garage-buckets
 ```
 
 Le répertoire reste **hors partage** : ni indexé, ni exposé en SMB. Conséquence à assumer : le compte
-`admin` n'y lit rien, toute vérification passe par root — grouper lecture et action dans une seule
+`admin` n'y lit rien, toute vérification passe par root : grouper lecture et action dans une seule
 session sudo plutôt que d'en ouvrir plusieurs.
 
 ## 3. Config et service
@@ -44,16 +44,16 @@ Attendu : `active`, puis `0.0.0.0:3900`, `0.0.0.0:3901`, `127.0.0.1:3903` en LIS
 Sur le déploiement de référence, le démarrage au boot est assuré par un **script natif DSM**
 `/usr/local/etc/rc.d/garage.sh` (voir §4) plutôt que par l'unité systemd : DSM réécrit parfois la
 partition système lors de ses mises à jour, alors que `/usr/local/etc` survit. Les deux mécanismes
-lancent la même commande — garder l'unité pour un DSM qui la respecte, le script rc.d sinon.
+lancent la même commande. Garder l'unité pour un DSM qui la respecte, le script rc.d sinon.
 
 Note mesurée : `RequiresMountsFor=/volume1/garage` **n'empêche pas** le démarrage ici (`enabled` +
-`active` constatés). Si l'unité reste un jour en `activating`, retirer cette ligne — DSM ne déclare pas
+`active` constatés). Si l'unité reste un jour en `activating`, retirer cette ligne, car DSM ne déclare pas
 `/volume1` comme unité `.mount`.
 
 ## 4. Prérequis : `/dev/net/tun` + `tailscaled` en root
 
 Le paquet Tailscale de DSM lance `tailscaled` **sans `CAP_NET_ADMIN`**, et ce modèle n'expose pas
-`/dev/net/tun` : le démon se rabat en mode **userspace**. Symptôme côté Garage — le nœud accepte les
+`/dev/net/tun` : le démon se rabat en mode **userspace**. Symptôme côté Garage : le nœud accepte les
 connexions entrantes mais ne peut pas rappeler ses pairs, donc il apparaît en `?` / `N/A` chez les
 autres, et la CLI sort :
 
@@ -82,7 +82,7 @@ Contrôle, dans cet ordre : `ls -l /dev/net/tun`, `ip -4 addr show tailscale0` (
 UP), `ping <IP_TAILNET>`, puis `tailscale debug prefs | grep -i userspace` (attendu : pas de `true`).
 
 Si le symptôme revient malgré tout, `GARAGE_RPC_PUBLIC_ADDR` **n'a aucun effet** en v2.6.0 (testé avec
-`127.0.0.1` puis avec l'IP LAN). Repli de diagnostic — une copie locale de la config, sans toucher à
+`127.0.0.1` puis avec l'IP LAN). Repli de diagnostic : une copie locale de la config, sans toucher à
 celle du service :
 
 ```bash
@@ -111,7 +111,7 @@ de la grappe. Un test qui prouve vraiment le quorum n'est pas `garage status` ma
 est celle du **plus petit**. Si les sites ont des tailles très différentes : passer en **RF=2**, et/ou
 donner au petit nœud un **disque dédié** pour `data_dir` (montage propre, jamais le disque système) afin
 qu'il garde un rôle avec une capacité déclarée modeste. Dernière possibilité si un site n'a rien à offrir :
-le laisser **sans rôle** — il reste un endpoint S3 qui relaie vers les porteurs.
+le laisser **sans rôle**, il reste un endpoint S3 qui relaie vers les porteurs.
 
 Rappels d'application : les capacités se déclarent **sous** le libre réel de chaque nœud, et chaque
 changement de rôle passe par `layout assign` puis `layout apply --version N`.
@@ -143,7 +143,7 @@ Un nœud issu du catalogue TrueNAS (`garage` community, v2.6.0, ports 30186-3019
 grappe si : même version mineure, même `rpc_secret`, et `rpc_public_addr` de chaque côté = l'adresse
 que l'autre sait joindre.
 
-Sans ça, chaque nœud répond en local — l'API S3 renvoie `403 AccessDenied` (normal, aucune clé) et
+Sans ça, chaque nœud répond en local : l'API S3 renvoie `403 AccessDenied` (normal, aucune clé) et
 l'admin renvoie `Layout not ready` (aucun layout appliqué). Ce n'est pas un bug : c'est deux nœuds
 isolés. `garage status` sur chacun donne la liste des pairs réellement vus.
 

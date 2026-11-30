@@ -4,12 +4,12 @@ Objectif : produire un binaire `garage` **dynamique glibc, armv7**, qui démarre
 du DS214. Aucun binaire publié ne le fait (voir `README.md` §1).
 
 Cible : `armv7-unknown-linux-gnueabihf`, glibc épinglée avec le suffixe zigbuild `.2.26`.
-Hôte de build : n'importe quel x86_64 — 4 cœurs et ~2,5 Go de disque suffisent.
+Hôte de build : n'importe quel x86_64, 4 cœurs et ~2,5 Go de disque suffisent.
 
 ## 1. Outillage
 
 ```bash
-# rustup minimal — télécharger le script, l'inspecter, l'exécuter (ne pas piper dans sh)
+# rustup minimal : télécharger le script, l'inspecter, l'exécuter (ne pas piper dans sh)
 curl -sSfO https://sh.rustup.rs
 sh rustup-init.sh -y --profile minimal --default-toolchain stable
 . "$HOME/.cargo/env"
@@ -70,7 +70,7 @@ panicked at parking_lot_core-0.10.0/src/thread_parker/linux.rs:207: futex wait f
 ```
 
 Mécanisme : le parker de threads tente `futex_time64`, et ne retombe sur l'appel 32 bits que si le
-noyau répond `ENOSYS`. Ce noyau ARM répond **`EINVAL`** — le repli ne se déclenche donc jamais.
+noyau répond `ENOSYS`. Ce noyau ARM répond **`EINVAL`**, donc le repli ne se déclenche jamais.
 `r2d2_sqlite` tire `parking_lot` 0.13 → `parking_lot_core` 0.10. Le chemin LMDB ne fait pas d'attente
 temporisée et n'est pas touché.
 
@@ -101,7 +101,7 @@ et rebuild :
 cargo zigbuild --release --target armv7-unknown-linux-gnueabihf.2.26
 ```
 
-Le binaire se présente alors comme `garage git:v2.6.0-modified` — le suffixe vient du patch, c'est
+Le binaire se présente alors comme `garage git:v2.6.0-modified` : le suffixe vient du patch, c'est
 attendu et c'est le signe que la modification est bien compilée.
 
 Sans patch : `db_engine = "lmdb"` démarre aussi, au prix de l'avertissement 32 bits de Garage
@@ -109,14 +109,14 @@ Sans patch : `db_engine = "lmdb"` démarre aussi, au prix de l'avertissement 32 
 valable pour un nœud de quorum qui ne stocke presque rien.
 
 **Généralisation** : si une future version de Garage (ou une autre dépendance) panique de la même façon
-sur `futex` ou `time.rs`, la démarche est toujours la même — lire le crate pour identifier la condition
+sur `futex` ou `time.rs`, la démarche est toujours la même : lire le crate pour identifier la condition
 de repli (`ENOSYS` seul), élargir à `EINVAL`, vendorer, patcher via `[patch.crates-io]`.
 
 ## 4. Après une montée de version
 
 1. re-cloner au nouveau tag (`git clone --depth 1 --branch vX.Y.Z …`) ;
 2. rejouer la même commande `cargo zigbuild` avec `.2.26` ;
-3. re-appliquer le patch `parking_lot_core` **si** le crate n'a pas été corrigé en amont — vérifier
+3. re-appliquer le patch `parking_lot_core` **si** le crate n'a pas été corrigé en amont, et vérifier
    d'abord dans `$SRC/src/thread_parker/linux.rs` si `EINVAL` est géré ;
 4. `garage --version` sur le NAS, puis redémarrer le service.
 

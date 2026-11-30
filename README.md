@@ -1,7 +1,7 @@
 # Garage S3 sur un Synology DS214 (DSM 7.1, ARMv7, noyau 3.2)
 
 Méthode complète et reproductible pour faire tourner [Garage](https://garagehq.deuxfleurs.fr)
-(S3 distribué) sur un NAS Synology DS214 — une machine de 2013 (Marvell Armada XP, 2 cœurs,
+(S3 distribué) sur un NAS Synology DS214, une machine de 2013 (Marvell Armada XP, 2 cœurs,
 502 Mo de RAM, noyau `3.2.101`, glibc 2.26) sur laquelle **aucun binaire publié de Garage ne démarre**.
 
 Le dépôt consigne trois choses :
@@ -38,11 +38,11 @@ Diagnostic :
   `clock_gettime64` en `EINVAL`, et le déréférencement panique.
 
 Conséquence : la seule voie est un binaire **dynamique glibc, ARMv7**, compilé contre une glibc
-**≤ 2.26** — c'est-à-dire une compilation croisée. Aucune version officielle, aucune version
+**≤ 2.26**, c'est-à-dire une compilation croisée. Aucune version officielle, aucune version
 « portable » ne contourne ça.
 
 Second obstacle, une fois le binaire glibc obtenu : `db_engine = "sqlite"` panique aussi, à cause du
-crate `parking_lot_core` (futex `time64`, même cause racine, autre symptôme) — voir `BUILD.md` §3.
+crate `parking_lot_core` (futex `time64`, même cause racine, autre symptôme). Voir `BUILD.md` §3.
 
 ---
 
@@ -104,7 +104,7 @@ systemctl daemon-reload && systemctl enable garage && systemctl start garage
    le nœud accepte le RPC puis échoue à rappeler ses pairs (`?` / `N/A` chez les autres), et la CLI
    sort un `connect to …:3901 timed out` trompeur alors que le service écoute. Correctif : charger
    `tun.ko`, créer `/dev/net/tun`, relancer `tailscaled` en root (scripts `rc.d`, pas d'édition du
-   paquet). `GARAGE_RPC_PUBLIC_ADDR` n'a aucun effet en v2.6.0 — le repli de diagnostic reste une
+   paquet). `GARAGE_RPC_PUBLIC_ADDR` n'a aucun effet en v2.6.0 ; le repli de diagnostic reste une
    copie locale de la config sur `127.0.0.1`.
 4. **`systemctl enable --now` n'existe pas** sur le systemd de DSM : deux commandes séparées.
 5. **Un nœud déclaré dans le layout mais arrêté casse les écritures de toute la grappe.** Ne l'activer
@@ -129,7 +129,7 @@ Détail et sorties réelles : `deploy/README.md` et les commentaires dans les fi
 
 La méthode porte sur deux briques liées, sur un SoC précis : **Garage** (binaire S3 compilé pour la
 machine) et le **tailnet** (le nœud doit joindre et être joint par ses pairs). L'ancrage matériel est un
-**Marvell Armada XP** — `armv7l`, FPU matérielle, noyau `3.2.101`, glibc `2.26`, DSM 7.1.1.
+**Marvell Armada XP** : `armv7l`, FPU matérielle, noyau `3.2.101`, glibc `2.26`, DSM 7.1.1.
 
 Ce qui se transpose presque tel quel, sur un appareil de la même famille (autre Armada XP sous DSM 7,
 même noyau 3.x et même glibc) :
@@ -139,7 +139,7 @@ même noyau 3.x et même glibc) :
 - les **pièges DSM**, qui sont ceux de l'OS et non du matériel : SFTP coupé, `systemctl enable --now`
   absent, `/usr/local/etc` qui survit aux mises à jour alors que la partition système ne survit pas,
   `tailscaled` lancé sans `CAP_NET_ADMIN` faute de `/dev/net/tun` (donc tailnet en userspace, entrant OK,
-  sortant KO — fatal pour le RPC Garage).
+  sortant KO, ce qui est fatal au RPC Garage).
 
 Ce qu'il faut **recalculer** avant de réutiliser la recette, en trois commandes sur la cible :
 
@@ -153,12 +153,12 @@ grep -c '_time64' /proc/kallsyms          # 0 = noyau ancien, la cause racine es
   binaires officiels y fonctionnent souvent sans compilation ; `x86_64` DSM n'a pas besoin de build
   croisé du tout. Dans ces cas seul le volet **tailnet** reste utile.
 - **Autre version de glibc** : le suffixe change (`.2.28`, `.2.31`…). Un suffixe trop bas ne casse rien,
-  un suffixe trop haut produit un binaire qui meurt au chargement — rester **≤** la glibc de la cible.
+  un suffixe trop haut produit un binaire qui meurt au chargement : rester **≤** la glibc de la cible.
 - **Chemins et modules** : `metadata_dir`/`data_dir` suivent les volumes du modèle (`/volume1`,
   `/volume2`…), et le module tun n'a pas forcément le même nom ni le même emplacement.
 
 Ce qui **ne se transpose pas** : les chiffres de ce dépôt (512 Mo de RAM, 37 Mo de binaire, capacités du
-`/volume1`) et le rôle recommandé du nœud — un votant de quorum, pas un nœud de stockage principal.
+`/volume1`) et le rôle recommandé du nœud, un votant de quorum et non un nœud de stockage principal.
 
 **Limite assumée** : rien de tout cela n'a été mesuré sur un autre modèle que le DS214. La recette est
 écrite pour être rejouée et vérifiée étape par étape (`garage --version` avant tout déploiement), pas
@@ -184,12 +184,12 @@ machine cible avec `openssl rand`, les garder en `chmod 600`, et ne jamais les c
 
 ## Licence
 
-MIT — voir `LICENSE`. Les recettes et les mesures peuvent être reprises librement ; Garage reste sous
+MIT. Voir `LICENSE`. Les recettes et les mesures peuvent être reprises librement ; Garage reste sous
 sa propre licence (AGPL-3.0, Deuxfleurs).
 
 ## Références
 
-- Garage — documentation : <https://garagehq.deuxfleurs.fr/documentation/quick-start/>
+- Garage, documentation : <https://garagehq.deuxfleurs.fr/documentation/quick-start/>
 - Releases (pas d'armv7) : <https://garagehq.deuxfleurs.fr/download/>
 - `cargo-zigbuild` : <https://github.com/rust-cross/cargo-zigbuild>
-- Synology DSM 7.1 — guide utilisateur (indexation, SMB, planificateur de tâches)
+- Synology DSM 7.1, guide utilisateur (indexation, SMB, planificateur de tâches)
