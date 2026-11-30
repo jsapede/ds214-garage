@@ -184,8 +184,9 @@ machine cible avec `openssl rand`, les garder en `chmod 600`, et ne jamais les c
 
 ## Licence
 
-MIT. Voir `LICENSE`. Les recettes et les mesures peuvent être reprises librement ; Garage reste sous
-sa propre licence (AGPL-3.0, Deuxfleurs).
+Ce dépôt est distribué sous GNU GPL v3 (texte intégral dans `LICENSE`), copyright 2026 Jimmy Sapede.
+Vous pouvez le reprendre, le modifier et le redistribuer à condition de conserver la même licence.
+Garage, lui, reste sous sa propre licence (AGPL-3.0, Deuxfleurs).
 
 ## Références
 
