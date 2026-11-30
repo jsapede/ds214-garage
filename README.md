@@ -83,12 +83,17 @@ ssh admin@<nas> 'cat > /volume1/Transfert/garage-new' < target/.../release/garag
 mkdir -p /volume1/garage/{bin,meta,data}
 install -m 755 /volume1/Transfert/garage-new /volume1/garage/bin/garage
 cp deploy/garage.toml.example /volume1/garage/garage.toml && chmod 600 /volume1/garage/garage.toml
-cp deploy/garage.service /etc/systemd/system/garage.service
-systemctl daemon-reload && systemctl enable garage && systemctl start garage
+install -m 755 deploy/garage.sh /usr/local/etc/rc.d/garage.sh
+/usr/local/etc/rc.d/garage.sh start
 ```
 
-`garage.toml` et `garage.service` sont fournis dans `deploy/` avec des valeurs à remplacer
+`garage.toml` et `garage.sh` sont fournis dans `deploy/` avec des valeurs à remplacer
 (`<IP_TAILNET>`, `rpc_secret`, tokens). Aucun secret n'est versionné ici, volontairement.
+
+`garage.sh` remplace l'unité systemd sur le déploiement de référence : DSM réécrit parfois `/etc` lors
+de ses mises à jour, alors que `/usr/local/etc` survit. Il gère `start`, `stop`, `restart`, `status`,
+tient le journal en ajout et surveille le service (voir `deploy/README.md`, §7). `garage.service` reste
+disponible dans `deploy/` pour un DSM qui respecte systemd.
 
 ---
 
@@ -172,8 +177,9 @@ pour être supposée acquise ailleurs.
 BUILD.md                  recette de compilation croisée + patch sqlite (le cœur du dépôt)
 build/build.sh            script de build reproductible
 deploy/garage.toml.example
-deploy/garage.service
-deploy/README.md          installation sur le NAS, adhésion à la grappe, pièges
+deploy/garage.sh          service DSM : start/stop/restart/status, watchdog, journal
+deploy/garage.service     unité systemd, pour un DSM qui la respecte
+deploy/README.md          installation sur le NAS, adhésion à la grappe, pièges, supervision
 ```
 
 ## Secrets

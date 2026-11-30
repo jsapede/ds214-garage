@@ -30,21 +30,31 @@ session sudo plutôt que d'en ouvrir plusieurs.
 cp garage.toml.example /volume1/garage/garage.toml
 # renseigner <IP_TAILNET>, rpc_secret (openssl rand -hex 32), admin_token, metrics_token
 chmod 600 /volume1/garage/garage.toml
+```
 
+Deux mécanismes de démarrage, même commande derrière. Sur le déploiement de référence, c'est le
+script natif DSM qui tourne, parce que `/usr/local/etc` survit aux mises à jour du système alors que
+DSM réécrit parfois `/etc` :
+
+```bash
+install -m 755 garage.sh /usr/local/etc/rc.d/garage.sh
+/usr/local/etc/rc.d/garage.sh start
+/usr/local/etc/rc.d/garage.sh status
+netstat -tln | grep -E ':3900|:3901|:3903'
+```
+
+Attendu : `running pid=<n> file=0`, puis `0.0.0.0:3900`, `0.0.0.0:3901`, `127.0.0.1:3903` en LISTEN.
+Le script couvre `start`, `stop`, `restart`, `status`, et lance une surveillance (voir §7).
+
+Repli systemd, pour un DSM qui la respecte :
+
+```bash
 cp garage.service /etc/systemd/system/garage.service
 systemctl daemon-reload
 systemctl enable garage          # --now N'EXISTE PAS sur ce systemd
 systemctl start garage
 systemctl is-active garage
-netstat -tln | grep -E ':3900|:3901|:3903'
 ```
-
-Attendu : `active`, puis `0.0.0.0:3900`, `0.0.0.0:3901`, `127.0.0.1:3903` en LISTEN.
-
-Sur le déploiement de référence, le démarrage au boot est assuré par un **script natif DSM**
-`/usr/local/etc/rc.d/garage.sh` (voir §4) plutôt que par l'unité systemd : DSM réécrit parfois la
-partition système lors de ses mises à jour, alors que `/usr/local/etc` survit. Les deux mécanismes
-lancent la même commande. Garder l'unité pour un DSM qui la respecte, le script rc.d sinon.
 
 Note mesurée : `RequiresMountsFor=/volume1/garage` **n'empêche pas** le démarrage ici (`enabled` +
 `active` constatés). Si l'unité reste un jour en `activating`, retirer cette ligne, car DSM ne déclare pas
@@ -73,10 +83,8 @@ chmod 666 /dev/net/tun
 /var/packages/Tailscale/target/bin/tailscaled --tun=tailscale0 &
 ```
 
-```sh
-# /usr/local/etc/rc.d/garage.sh
-GARAGE_CONFIG_FILE=/volume1/garage/garage.toml /volume1/garage/bin/garage server &
-```
+Côté Garage, ne pas écrire un lanceur minimal : utiliser `garage.sh` (§3), qui démarre le serveur,
+tient un journal en ajout et surveille le service.
 
 Contrôle, dans cet ordre : `ls -l /dev/net/tun`, `ip -4 addr show tailscale0` (attendu `100.64.0.x/32`
 UP), `ping <IP_TAILNET>`, puis `tailscale debug prefs | grep -i userspace` (attendu : pas de `true`).
@@ -147,7 +155,91 @@ Sans ça, chaque nœud répond en local : l'API S3 renvoie `403 AccessDenied` (n
 l'admin renvoie `Layout not ready` (aucun layout appliqué). Ce n'est pas un bug : c'est deux nœuds
 isolés. `garage status` sur chacun donne la liste des pairs réellement vus.
 
-## 7. Sauvegarde minimale
+## 7. Supervision et reprise après incident
+
+### Le piège : un service vivant qui ne travaille plus
+
+Constaté sur le déploiement de référence. Après une perte momentanée des liens RPC avec un pair, les
+workers de synchronisation de Garage s'arrêtent sur erreur et **ne redémarrent pas**. Le processus
+reste vivant, l'API admin répond, `garage status` rend le nœud `HEALTHY`, le compteur d'erreurs de
+resync reste à zéro, et pourtant la file ne bouge plus : le nœud ne réplique plus rien.
+
+Les lignes à chercher dans le journal, avant que le binaire ne soit redémarré :
+
+```
+ERROR garage_table::sync: Could not reach quorum of 2 (sets=Some(1)).
+1 of 2 request succeeded, others returned errors:
+["<node-id>: Network error: Not connected: <node-id>"]
+ERROR garage_util::background::worker: Error in worker block_ref sync (TID 48)
+WARN  garage_net::peering: Too many failed pings from <node-id>, closing connection
+ERROR garage_net::error: ServerError: Handshake error: i/o: unexpected end of file
+```
+
+Le diagnostic se fait par élimination, dans cet ordre : la file est-elle figée sur deux relevés
+espacés, le réseau répond-il (`nc` sur le port RPC de chaque pair), le processus consomme-t-il encore
+du CPU, et le compteur de coredumps bouge-t-il dans `/var/log/messages`. Une file stable, zéro erreur,
+zéro trafic et aucun coredump désignent des workers morts, pas un problème réseau ni un binaire
+incompatible.
+
+Correctif immédiat, mesuré : redémarrer le service fait repartir les workers, la file est descendue de
+5 630 à 52 en une minute. Les blocs restants, une cinquantaine, sont des références que le nœud ne
+peut pas récupérer auprès de ses pairs ; ils restent stables et ne bloquent ni le cluster ni les
+objets du bucket.
+
+### Ce que fait `garage.sh`
+
+- journal en **ajout** : tronquer le log au démarrage efface la trace de l'incident, c'est le premier
+  obstacle au diagnostic
+- `status` : indique le pid et la file utile, au lieu de chercher le processus à la main
+- surveillance toutes les `INTERVAL` secondes (600 par défaut) : relance si le processus a disparu ou
+  si la file utile dépasse `THRESHOLD` et n'a pas bougé d'un relevé à l'autre
+- comptage des coredumps dans `/var/log/messages` : un nouveau coredump est journalisé et, si un relais
+  de notification est configuré, signalé
+
+La file utile se calcule comme la longueur de la file de resync moins les blocs déjà en erreur, pour
+que les blocs irrécupérables ne déclenchent pas un redémarrage en boucle.
+
+Renseigner `NOTIFY_URL` (et le jeton dans `/volume1/garage/.notify_token`, 600 root) pour être
+prévenu ; laisser vide pour se contenter du journal. Le diagnostic complet se fait avec
+`/volume1/garage/bin/garage -c /volume1/garage/garage.toml stats`.
+
+```bash
+/usr/local/etc/rc.d/garage.sh status
+/usr/local/etc/rc.d/garage.sh test-notify
+tail -20 /var/log/garage.log
+```
+
+### Exposer les métriques à un Prometheus distant
+
+Garage expose `/metrics` sur l'API admin, sans authentification si `metrics_token` n'est pas défini.
+Par défaut `api_bind_addr = "127.0.0.1:3903"` dans l'exemple de configuration, donc le nœud est
+invisible pour un Prometheus qui tourne ailleurs. Pour le collecter, écouter sur l'IP joignable et
+garder un `metrics_token` :
+
+```toml
+[admin]
+api_bind_addr = "<IP_LAN>:3903"
+metrics_token = "<jeton>"
+```
+
+Côté Prometheus, le jeton se passe par fichier, pas dans le YAML :
+
+```yaml
+  - job_name: "garage_ds214"
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /config/metrics_token_ds214
+    static_configs:
+      - targets: ["<IP_LAN>:3903"]
+        labels:
+          app: "garage"
+```
+
+Garage n'expose que six métriques par nœud, et seulement pour le nœud interrogé : il faut une cible
+par nœud si l'on veut la capacité de chacun.
+
+## 8. Sauvegarde minimale
 
 Le nœud ne vaut que par son layout : `metadata_dir` contient `node_key` (identité du nœud, 600) et
 `db.sqlite`. Sauvegarder au minimum `cluster_layout`, `node_key` et la config ; sans `node_key`, le
